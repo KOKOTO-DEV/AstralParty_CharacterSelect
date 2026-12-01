@@ -90,14 +90,16 @@ internal sealed unsafe partial class PanelObserver
         return true;
     }
 
-    private static bool HasUnlockedPotential(IntPtr card)
+    private static bool HasUnlockedPotential(IntPtr card) => ReadPotentialUnlock(card) == true;
+
+    private static bool? ReadPotentialUnlock(IntPtr card)
     {
         foreach (var getter in new[] { "get_IsPotentialUnlocked", "get_IsPotentialActivated", "get_IsHeroPotentialActive" })
         {
             var value = Call(card, getter, optional: true);
             if (ClassName(value) == "Boolean") return BoolValue(value);
         }
-        return false;
+        return null;
     }
 
     internal void CompactRosterConfig(ConfigFile config)
@@ -138,6 +140,8 @@ internal sealed unsafe partial class PanelObserver
             compact = Regex.Replace(compact,
                 @"(?m)(^\[(?:태그 이름|캐릭터 ID)\]\r?\n(?:(?!^\[)[\s\S])*)", section =>
                     Regex.Replace(section.Value, @"(?m)^[\t ]*\r?\n(?=[^#\[\r\n]+ =)", ""));
+            compact = Regex.Replace(compact, @"(?m)^# (?:맵 이름|캐릭터|Map name|Characters|マップ名|キャラクター|地图名称|角色|地圖名稱) · [^\r\n]*\r?\n", "");
+            compact = LocalizeConfigDescriptions(compact, lineEnding);
             compact = AddConfigNameComments(compact);
             if (content != compact) File.WriteAllText(config.ConfigFilePath, compact);
         }
@@ -145,14 +149,15 @@ internal sealed unsafe partial class PanelObserver
         catch (UnauthorizedAccessException error) { logger.LogWarning(error.Message); }
     }
 
-    private static string AddConfigNameComments(string content)
+    private string AddConfigNameComments(string content)
     {
-        const string mapPrefix = "# 맵 이름 · ";
-        const string heroPrefix = "# 캐릭터 · ";
+        var mapPrefix = "# " + EditorText("맵 이름", "Map name", "マップ名", "地图名称", "地圖名稱") + " · ";
+        var heroPrefix = "# " + EditorText("캐릭터", "Characters", "キャラクター", "角色", "角色") + " · ";
         var newline = content.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         var heroNames = new Dictionary<int, string>();
-        foreach (var (name, id) in DetailNames)
-            heroNames.TryAdd(id, name);
+        if (EffectiveLanguage == UiLanguage.Korean)
+            foreach (var (name, id) in DetailNames)
+                heroNames.TryAdd(id, name);
 
         var roster = Regex.Match(content, @"(?m)^\[캐릭터 목록\]\r?\n(?:(?!^\[)[\s\S])*");
         foreach (Match entry in Regex.Matches(roster.Value, @"(?m)^([0-9]+)[\t ]*=[\t ]*([^\r\n]+)"))
@@ -173,7 +178,9 @@ internal sealed unsafe partial class PanelObserver
             if (map)
             {
                 var id = int.Parse(name[4..], CultureInfo.InvariantCulture);
-                var title = LibraryMapNames.FirstOrDefault(pair => pair.Value == id).Key;
+                var title = localizedMapNames.GetValueOrDefault((EffectiveLanguage, id));
+                if (title == null && EffectiveLanguage == UiLanguage.Korean)
+                    title = LibraryMapNames.FirstOrDefault(pair => pair.Value == id).Key;
                 if (title != null)
                 {
                     var headerEnd = block.IndexOf('\n') + 1;

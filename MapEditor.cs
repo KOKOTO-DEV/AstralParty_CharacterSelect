@@ -27,6 +27,7 @@ internal sealed unsafe partial class PanelObserver
 
     private const string MapPreferredDescription = "추천할 캐릭터 ID를 우선순위대로 쉼표로 구분합니다.";
     private const string MapExcludedDescription = "조건 선택에서 제외할 캐릭터 ID를 쉼표로 구분합니다.";
+    private readonly Dictionary<(UiLanguage Language, int Id), string> localizedMapNames = new();
 
     private (ConfigEntry<string> Preferred, ConfigEntry<string> Excluded) BindMapRules(int id)
     {
@@ -70,6 +71,9 @@ internal sealed unsafe partial class PanelObserver
                 !BoolValue(Call(detail, "get_onStage"))) return false;
             var identity = ReadLibraryMap(detail);
             if (!identity.HasValue) return false;
+            if (identity.Value.Name.Length != 0 && (EffectiveLanguage == UiLanguage.Korean ||
+                !identity.Value.Name.Any(c => c is >= '\uac00' and <= '\ud7a3')))
+                localizedMapNames[(EffectiveLanguage, identity.Value.Id)] = identity.Value.Name;
             UpdateMapEditor(pane, detail, identity.Value.Id, identity.Value.Name, clicked);
             return true;
         }
@@ -351,7 +355,7 @@ internal sealed unsafe partial class PanelObserver
         return label;
     }
 
-    private string MapEditorLabel() => detectedLanguage switch
+    private string MapEditorLabel() => EffectiveLanguage switch
     {
         UiLanguage.Korean => "맵 추천 설정",
         UiLanguage.Japanese => "マップ推薦設定",

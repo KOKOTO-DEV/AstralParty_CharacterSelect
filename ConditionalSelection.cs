@@ -27,6 +27,7 @@ internal sealed unsafe partial class PanelObserver
     private int lastRecommendationAttempt;
     private float selectionDeadline;
     private int[] previousTeam = Array.Empty<int>();
+    private int[] previousRoomChoices = Array.Empty<int>();
     private IntPtr recommendationLabel;
     private string recommendationReason = "";
     private float recommendationWidth;
@@ -51,7 +52,7 @@ internal sealed unsafe partial class PanelObserver
         void* value = (void*)IL2CPP.ManagedStringToIl2Cpp(text);
         Exact(recommendationLabel, "set_text", "System.String", &value);
     }
-    private string ConditionalLabel() => detectedLanguage switch
+    private string ConditionalLabel() => EffectiveLanguage switch
     {
         UiLanguage.Korean => "조건 선택",
         UiLanguage.Japanese => "条件選択",
@@ -77,8 +78,9 @@ internal sealed unsafe partial class PanelObserver
         var slot = IntValue(Call(self, "get_Slot"));
         if (slot is < 0 or > 3) return;
         var roomChoices = ReadRoomChoices(room, self);
-        var team = roomChoices.Concat(order.Where(id => id != own.Value && IsChosen(panel, id)))
+        var team = roomChoices.Where(id => id > 0).Concat(order.Where(id => id != own.Value && IsChosen(panel, id)))
             .Distinct().OrderBy(id => id).ToArray();
+        var occupiedTeammateSlots = Math.Max(roomChoices.Count(id => id > 0), team.Length);
 
         var emergencyOnly = !requested && !conditionalArmed;
         if (emergencyOnly && own.Value != 0) return;
@@ -97,8 +99,8 @@ internal sealed unsafe partial class PanelObserver
                 return;
             }
         }
-        var teamChanged = !team.SequenceEqual(previousTeam);
-        if (requested && conditionalArmed && !selectionAcknowledged &&
+        var teamChanged = !team.SequenceEqual(previousTeam) || !roomChoices.SequenceEqual(previousRoomChoices);
+        if (requested && !teamChanged && conditionalArmed && !selectionAcknowledged &&
             own.Value != pendingSelection && Time.unscaledTime < selectionDeadline) return;
         var advance = requested && conditionalArmed && !teamChanged &&
             own.Value == pendingSelection;
@@ -110,7 +112,11 @@ internal sealed unsafe partial class PanelObserver
             selectionAcknowledged = true;
         }
         if (!requested && !checkEmergency) return;
-        previousTeam = team;
+        if (requested)
+        {
+            previousTeam = team;
+            previousRoomChoices = roomChoices;
+        }
         var candidates = order.Where(id => tags.HasTag(id) &&
             (id == own.Value || IsAvailable(panel, rows[id], id))).ToArray();
         var (preferred, excluded) = ReadMatchMapRules(panel);
@@ -122,8 +128,8 @@ internal sealed unsafe partial class PanelObserver
         {
             var eligible = order.Where(id => tags.HasTag(id) && !excluded.Contains(id) &&
                 (id == own.Value || IsEligibleForPick(panel, rows[id], id))).ToArray();
-            var ranked = RankForTeam(team, eligible, preferred, tags, (HeroTag)slot, out var matches)
-                .OrderBy(id => team.Contains(id)).ToArray();
+            var ranked = RankForTeam(team, Math.Max(0, 3 - occupiedTeammateSlots),
+                eligible, preferred, tags, (HeroTag)slot, out var matches);
             if (recommendationDiagnostics.Value)
             {
                 logger.LogInfo($"Team Pick P{slot + 1}: team [{string.Join(", ", team)}], " +
@@ -235,12 +241,13 @@ internal sealed unsafe partial class PanelObserver
         return RoleOrder.Take(4).Where(tag => keys.Contains(TagKeys[(int)tag], StringComparer.OrdinalIgnoreCase)).ToArray();
     }
 
-    private int[] RankForTeam(int[] team, int[] candidates, int[] preferred, HeroTags tags, HeroTag seat,
+    private int[] RankForTeam(int[] team, int openSlots, int[] candidates, int[] preferred, HeroTags tags, HeroTag seat,
         out Dictionary<int, string> reasons)
     {
         var disabled = DisabledSets();
         var fixedSeats = FixedSeatSets();
         var matches = new Dictionary<int, int>();
+        var possible = new Dictionary<int, int>();
         reasons = new Dictionary<int, string>();
         var names = ReadCombinationNames();
         foreach (var combination in ReadCombinations().DistinctBy(CombinationKey))
@@ -251,23 +258,41 @@ internal sealed unsafe partial class PanelObserver
             {
                 if (!candidates.Contains(id) ||
                     (fixedSeats.Contains(key) && !tags.HasTag(id, seat))) continue;
-                if (!combination.Any(member => member != id && team.Contains(member))) continue;
-                matches[id] = matches.GetValueOrDefault(id) + 1;
-                if (!reasons.ContainsKey(id))
-                    reasons[id] = names.TryGetValue(key, out var name) && ShowCombinationName(key, name)
-                        ? name : string.Join(" + ", combination.Select(ShortCombinationHeroName));
+                var partners = combination.Where(member => member != id).ToArray();
+                var active = partners.Any(team.Contains);
+                if (!active && (partners.Length == 0 || partners.Length > openSlots)) continue;
+                var title = names.TryGetValue(key, out var name) && ShowCombinationName(key, name)
+                    ? name : string.Join(" + ", combination.Select(ShortCombinationHeroName));
+                if (active)
+                {
+                    if (!matches.ContainsKey(id)) reasons[id] = title;
+                    matches[id] = matches.GetValueOrDefault(id) + 1;
+                }
+                else
+                {
+                    possible[id] = possible.GetValueOrDefault(id) + 1;
+                    reasons.TryAdd(id, EditorText("가능 조합", "Potential combo", "組み合わせ候補",
+                        "可选组合", "可選組合") + " · " + title);
+                }
             }
         }
 
         var mapRanks = preferred.Select((id, index) => (id, index))
             .DistinctBy(entry => entry.id).ToDictionary(entry => entry.id, entry => entry.index);
         var preferredSeatRole = seat is HeroTag.Player1 or HeroTag.Player2 ? HeroTag.Support : HeroTag.Damage;
-        return candidates.Where(id => matches.ContainsKey(id) || mapRanks.ContainsKey(id) || tags.HasTag(id, seat))
-            .OrderByDescending(id => matches.GetValueOrDefault(id))
+        return candidates.Where(id => matches.ContainsKey(id) || possible.ContainsKey(id)
+                || mapRanks.ContainsKey(id) || tags.HasTag(id, seat))
+            .OrderByDescending(id => matches.ContainsKey(id))
+            .ThenByDescending(id => possible.ContainsKey(id) || matches.ContainsKey(id))
+            .ThenByDescending(id => (matches.TryGetValue(id, out var count) ? count : possible.GetValueOrDefault(id))
+                + (mapRanks.ContainsKey(id) ? 1 : 0) + (tags.HasTag(id, seat) ? 1 : 0))
+            .ThenByDescending(id => matches.GetValueOrDefault(id))
+            .ThenBy(id => team.Contains(id))
             .ThenBy(id => mapRanks.GetValueOrDefault(id, int.MaxValue))
             .ThenByDescending(id => tags.HasTag(id, seat))
             .ThenByDescending(id => tags.HasTag(id, seat) && tags.HasTag(id, preferredSeatRole))
             .ToArray();
+
     }
 
     private static bool IsChosen(IntPtr panel, int id)
@@ -296,7 +321,7 @@ internal sealed unsafe partial class PanelObserver
         var ownBar = ReadChoiceBar(room, self);
         return ReadRoomChoiceBars(room).Where(bar => bar != ownBar)
             .Select(bar => Call(bar, "get_HeroId", optional: true))
-            .Where(hero => ClassName(hero) == "Int32").Select(IntValue).Where(id => id > 0).ToArray();
+            .Select(hero => ClassName(hero) == "Int32" ? Math.Max(0, IntValue(hero)) : 0).ToArray();
     }
 
     private static IntPtr[] ReadRoomChoiceBars(IntPtr room)

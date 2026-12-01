@@ -51,7 +51,7 @@ internal sealed unsafe partial class PanelObserver
         }
     }
 
-    private bool UpdateLowPveWarning(IntPtr root)
+    private bool UpdateLowPveWarning(IntPtr panel, IntPtr root)
     {
         if (lowPveBorders[0] == IntPtr.Zero) return false;
         var levels = ReadVisiblePveLevels(root, out var loading);
@@ -72,18 +72,61 @@ internal sealed unsafe partial class PanelObserver
             if (reading != lastPveReading) logger.LogInfo($"PvE badges P1–P4: [{reading}]");
             lastPveReading = reading;
         }
+        var lockedPotential = levels.Any(level => level >= 6) ? ReadLockedPotentialSlots(panel, levels) : 0;
         var alpha = 0.25f + 0.75f * (0.5f + 0.5f * MathF.Sin(Time.unscaledTime * 2.5f * 2f * MathF.PI));
         void* opacity = &alpha;
         for (var slot = 0; slot < lowPveBorders.Length; slot++)
         {
             var marker = lowPveBorders[slot];
-            byte visible = levels[slot] is >= 0 and < 6 ? (byte)1 : (byte)0;
+            byte visible = levels[slot] is >= 0 and < 6 || (lockedPotential & (1 << slot)) != 0 ? (byte)1 : (byte)0;
             void* flag = &visible;
             Exact(marker, "set_visible", "System.Boolean", &flag);
             if (visible == 0) continue;
             Exact(marker, "set_alpha", "System.Single", &opacity);
         }
         return false;
+    }
+
+    private int ReadLockedPotentialSlots(IntPtr panel, int[] levels)
+    {
+        var room = ReadCurrentRoom();
+        if (room == IntPtr.Zero) return 0;
+        var self = Call(room, "GetSelfInfo", optional: true);
+        var ownBar = self == IntPtr.Zero ? null : ReadChoiceBar(room, self);
+        var flags = 0;
+        foreach (var bar in ReadRoomChoiceBars(room))
+        {
+            var isOwn = bar == ownBar;
+            var slotValue = Call(isOwn ? self : bar, "get_Slot", optional: true);
+            if (ClassName(slotValue) != "Int32") continue;
+            var slot = IntValue(slotValue);
+            if (slot < 0 || slot >= levels.Length || levels[slot] < 6) continue;
+            var hero = Call(bar, "get_HeroId", optional: true);
+            if (ClassName(hero) != "Int32" || IntValue(hero) <= 0) continue;
+            var id = IntValue(hero);
+            var availability = Call(bar, "get_HasPotential", optional: true);
+            var unlocked = ReadPotentialUnlock(bar);
+            // Availability is a character property. Unlock state belongs to the selected player.
+            if (ClassName(availability) != "Boolean" || (isOwn && !unlocked.HasValue))
+            {
+                var cards = ReadField(panel, "HeroCardDatas", optional: true);
+                var count = Call(cards, "get_Count", optional: true);
+                if (ClassName(count) == "Int32")
+                {
+                    for (var index = 0; index < IntValue(count); index++)
+                    {
+                        var card = CardAt(cards, index);
+                        if (IntValue(Call(card, "get_HeroId")) != id) continue;
+                        if (ClassName(availability) != "Boolean")
+                            availability = Call(card, "get_HasPotential", optional: true);
+                        if (isOwn) unlocked ??= ReadPotentialUnlock(card);
+                        break;
+                    }
+                }
+            }
+            if (BoolValue(availability) && unlocked == false) flags |= 1 << slot;
+        }
+        return flags;
     }
 
     private static int[] ReadVisiblePveLevels(IntPtr root, out bool loading, bool loadingOnly = false)

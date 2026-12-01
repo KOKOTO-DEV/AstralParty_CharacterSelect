@@ -48,7 +48,7 @@ internal sealed unsafe partial class PanelObserver
     private void SaveFixedSeatSets(HashSet<string> sets) =>
         fixedSeatCombinations.Value = string.Join(";", sets.OrderBy(value => value, StringComparer.Ordinal));
 
-    private string ConditionSettingsLabel() => detectedLanguage switch
+    private string ConditionSettingsLabel() => EffectiveLanguage switch
     {
         UiLanguage.Korean => "개별 설정",
         UiLanguage.Japanese => "個別設定",
@@ -57,7 +57,7 @@ internal sealed unsafe partial class PanelObserver
         _ => "Hero Settings"
     };
 
-    private string ConditionEditLabel() => detectedLanguage switch
+    private string ConditionEditLabel() => EffectiveLanguage switch
     {
         UiLanguage.Korean => "전체 설정",
         UiLanguage.Japanese => "全体設定",
@@ -340,7 +340,7 @@ internal sealed unsafe partial class PanelObserver
         EditorText("긴급 추천", "Emergency Pick", "緊急推薦", "紧急推荐", "緊急推薦");
 
     private string EditorText(string korean, string english, string japanese, string simplified, string traditional) =>
-        detectedLanguage switch
+        EffectiveLanguage switch
         {
             UiLanguage.Korean => korean,
             UiLanguage.Japanese => japanese,
@@ -358,7 +358,7 @@ internal sealed unsafe partial class PanelObserver
     }
 
     private bool ShowCombinationName(string key, string name) => name.Length > 0 &&
-        (detectedLanguage == UiLanguage.Korean || defaultCombinationNames.GetValueOrDefault(key) != name);
+        (EffectiveLanguage == UiLanguage.Korean || defaultCombinationNames.GetValueOrDefault(key) != name);
 
     private Dictionary<string, string> ReadCombinationNames()
     {
@@ -391,7 +391,7 @@ internal sealed unsafe partial class PanelObserver
         var name = CombinationHeroName(id);
         var opening = name.LastIndexOf(" (", StringComparison.Ordinal);
         if (opening >= 0 && name.EndsWith(")", StringComparison.Ordinal)) return name[(opening + 2)..^1];
-        if (detectedLanguage == UiLanguage.Korean)
+        if (EffectiveLanguage == UiLanguage.Korean)
         {
             var known = DetailNames.FirstOrDefault(pair => pair.Value == id).Key;
             if (known != null) return known;
@@ -458,7 +458,7 @@ internal sealed unsafe partial class PanelObserver
     private string CombinationHeroName(int id)
     {
         if (RosterEntries?.TryGetValue(RosterKey(id), out var name) == true) return name;
-        if (detectedLanguage == UiLanguage.Korean)
+        if (EffectiveLanguage == UiLanguage.Korean)
         {
             if (id == 302) return "아메";
             if (id == 301) return "초텐";

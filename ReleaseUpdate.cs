@@ -14,7 +14,7 @@ internal static class ReleaseUpdate
     private const string LatestApi = "https://api.github.com/repos/KOKOTO-DEV/AstralParty_CharacterSelect/releases/latest";
     private const string LatestRelease = "https://github.com/KOKOTO-DEV/AstralParty_CharacterSelect/releases/latest";
 
-    internal static async Task CheckAsync(ManualLogSource log, CancellationToken cancellation)
+    internal static async Task CheckAsync(ManualLogSource log, Func<Version, string> formatMessage, CancellationToken cancellation)
     {
         try
         {
@@ -36,7 +36,7 @@ internal static class ReleaseUpdate
                 const uint yesNoQuestion = 0x24;
                 const uint defaultNo = 0x100;
                 const int yes = 6;
-                var message = $"Character Select {latest} is available.\nOpen the download page? Close the game before installing.";
+                var message = formatMessage(latest);
                 if (MessageBoxW(IntPtr.Zero, message, "Astral Party Character Select", yesNoQuestion | defaultNo) == yes &&
                     !cancellation.IsCancellationRequested)
                     Process.Start(new ProcessStartInfo(LatestRelease) { UseShellExecute = true });

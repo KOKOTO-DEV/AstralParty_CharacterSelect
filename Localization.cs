@@ -9,8 +9,21 @@ internal sealed unsafe partial class PanelObserver
 {
     private enum UiLanguage { Auto, Korean, English, Japanese, SimplifiedChinese, TraditionalChinese }
     private readonly ConfigEntry<UiLanguage> languageSetting;
-    private UiLanguage detectedLanguage = UiLanguage.English;
+    private UiLanguage detectedLanguage;
     private string displayedLanguage = "";
+    internal Action<Func<Version, string>>? UpdateCheck { private get; set; }
+
+    private UiLanguage EffectiveLanguage => languageSetting is not null && languageSetting.Value != UiLanguage.Auto
+        ? languageSetting.Value : detectedLanguage != UiLanguage.Auto ? detectedLanguage : SystemUiLanguage;
+
+    private static UiLanguage SystemUiLanguage => Application.systemLanguage switch
+        {
+            SystemLanguage.Korean => UiLanguage.Korean,
+            SystemLanguage.Japanese => UiLanguage.Japanese,
+            SystemLanguage.ChineseTraditional => UiLanguage.TraditionalChinese,
+            SystemLanguage.ChineseSimplified => UiLanguage.SimplifiedChinese,
+            _ => UiLanguage.English
+        };
 
     private bool ModeAvailable(SortMode mode) => mode switch
     {
@@ -24,9 +37,7 @@ internal sealed unsafe partial class PanelObserver
 
     private void DetectLanguage(IntPtr panel)
     {
-        if (languageSetting.Value != UiLanguage.Auto)
-            detectedLanguage = languageSetting.Value;
-        else if (panel != IntPtr.Zero)
+        if (languageSetting.Value == UiLanguage.Auto && panel != IntPtr.Zero)
         {
             var root = Call(panel, "get_UIObject", optional: true);
             if (root != IntPtr.Zero)
@@ -35,28 +46,45 @@ internal sealed unsafe partial class PanelObserver
                 var text = string.Join(" ", VisibleDetailNodes(root)
                     .Where(node => !IsOurLabel(node))
                     .Select(node => TextValue(Call(node, "get_text", optional: true))));
-                detectedLanguage = text.Any(c => c >= 0xac00 && c <= 0xd7a3) ? UiLanguage.Korean
-                    : text.Any(c => c >= 0x3040 && c <= 0x30ff) ? UiLanguage.Japanese
-                    : text.Contains("選擇") || text.Contains("確認") || text.Contains("檔案") ? UiLanguage.TraditionalChinese
-                    : text.Any(c => c >= 0x4e00 && c <= 0x9fff) ? UiLanguage.SimplifiedChinese
-                    : Application.systemLanguage switch
-                    {
-                        SystemLanguage.Korean => UiLanguage.Korean,
-                        SystemLanguage.Japanese => UiLanguage.Japanese,
-                        SystemLanguage.ChineseTraditional => UiLanguage.TraditionalChinese,
-                        SystemLanguage.ChineseSimplified => UiLanguage.SimplifiedChinese,
-                        _ => UiLanguage.English
-                    };
-                if ((text.Contains("Select") || text.Contains("Profile") || text.Contains("Confirm")) &&
-                    !text.Any(c => c is >= '\u3040' and <= '\u30ff' or >= '\u4e00' and <= '\u9fff' or >= '\uac00' and <= '\ud7a3'))
+                if (text.Any(c => c is >= '\uac00' and <= '\ud7a3'))
+                    detectedLanguage = UiLanguage.Korean;
+                else if (text.Any(c => c is >= '\u3041' and <= '\u3096' or >= '\u30a1' and <= '\u30fa' or >= '\uff66' and <= '\uff9d')
+                    || text.Contains("選択", StringComparison.Ordinal))
+                    detectedLanguage = UiLanguage.Japanese;
+                else if (text.Contains("選擇") || text.Contains("檔案") || text.Contains("載入中"))
+                    detectedLanguage = UiLanguage.TraditionalChinese;
+                else if (text.Contains("选择") || text.Contains("确认") || text.Contains("档案") || text.Contains("加载中"))
+                    detectedLanguage = UiLanguage.SimplifiedChinese;
+                else if (!text.Any(c => c is >= '\u4e00' and <= '\u9fff') &&
+                    (text.Contains("Select") || text.Contains("Profile") || text.Contains("Confirm")))
                     detectedLanguage = UiLanguage.English;
+                // Shared kanji such as 確認 are not evidence of a language change.
             }
         }
-        var language = detectedLanguage.ToString();
-        if (displayedLanguage == language) return;
-        Detach();
-        displayedLanguage = language;
+        var language = EffectiveLanguage.ToString();
+        if (displayedLanguage != language)
+        {
+            Detach();
+            displayedLanguage = language;
+            CompactRosterConfig(settingsFile);
+        }
+        if (panel != IntPtr.Zero && UpdateCheck is { } startUpdateCheck &&
+            (languageSetting.Value != UiLanguage.Auto || detectedLanguage != UiLanguage.Auto || Time.unscaledTime >= 15f))
+        {
+            UpdateCheck = null;
+            var selectedLanguage = EffectiveLanguage;
+            startUpdateCheck(version => FormatUpdate(selectedLanguage, version));
+        }
     }
+
+    private static string FormatUpdate(UiLanguage language, Version version) => language switch
+    {
+        UiLanguage.Korean => $"Character Select {version} 버전을 사용할 수 있습니다.\n다운로드 페이지를 열까요? 설치 전 게임을 종료하세요.",
+        UiLanguage.Japanese => $"Character Select {version} が利用できます。\nダウンロードページを開きますか？インストール前にゲームを終了してください。",
+        UiLanguage.SimplifiedChinese => $"Character Select {version} 已发布。\n打开下载页面？请先退出游戏再安装。",
+        UiLanguage.TraditionalChinese => $"Character Select {version} 已發布。\n開啟下載頁面？請先結束遊戲再安裝。",
+        _ => $"Character Select {version} is available.\nOpen the download page? Close the game before installing."
+    };
 
     private bool IsOurLabel(IntPtr node)
     {
@@ -65,7 +93,7 @@ internal sealed unsafe partial class PanelObserver
         return false;
     }
 
-    private string Localized(int index) => (detectedLanguage switch
+    private string Localized(int index) => (EffectiveLanguage switch
     {
         UiLanguage.Korean => KoreanLabels,
         UiLanguage.Japanese => JapaneseLabels,

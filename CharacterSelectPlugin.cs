@@ -18,7 +18,7 @@ public sealed class CharacterSelectPlugin : BasePlugin
 {
     private Harmony? harmony;
     internal const string PluginId = "astral-party.character-select";
-    internal const string PluginVersion = "1.3.0";
+    internal const string PluginVersion = "1.3.1";
     private readonly System.Threading.CancellationTokenSource updateCheck = new();
     private static PanelObserver? observer;
 
@@ -31,9 +31,9 @@ public sealed class CharacterSelectPlugin : BasePlugin
         harmony.Patch(update, postfix: new HarmonyMethod(typeof(CharacterSelectPlugin), nameof(AfterUpdate)));
         harmony.Patch(AccessTools.Method(typeof(ConfigFile), nameof(ConfigFile.Save), Type.EmptyTypes),
             postfix: new HarmonyMethod(typeof(CharacterSelectPlugin), nameof(AfterConfigSave)));
-        observer.CompactRosterConfig(Config);
         if (Config.Bind("Updates", "CheckForUpdates", true, "Check GitHub Releases once when the plugin starts.").Value)
-            _ = ReleaseUpdate.CheckAsync(Log, updateCheck.Token);
+            observer.UpdateCheck = formatter => _ = ReleaseUpdate.CheckAsync(Log, formatter, updateCheck.Token);
+        observer.CompactRosterConfig(Config);
     }
 
     private static void AfterUpdate() => observer?.Update();
@@ -231,7 +231,7 @@ internal sealed unsafe partial class PanelObserver
         var root = Call(panel, "get_UIObject");
         if (selectionLoading) return;
         var confirm = root == IntPtr.Zero ? IntPtr.Zero : ReadField(root, "btn_SureHero");
-        if (activeRoot == root && root != IntPtr.Zero && UpdateLowPveWarning(root))
+        if (activeRoot == root && root != IntPtr.Zero && UpdateLowPveWarning(panel, root))
         {
             selectionLoading = true;
             Detach();
@@ -312,7 +312,7 @@ internal sealed unsafe partial class PanelObserver
             AddButtons(root, list, bounds);
             activeRoot = root;
             activeList = list;
-            if (UpdateLowPveWarning(root))
+            if (UpdateLowPveWarning(panel, root))
             {
                 selectionLoading = true;
                 Detach();
@@ -414,6 +414,8 @@ internal sealed unsafe partial class PanelObserver
     private string TagLabel(int index)
     {
         var label = tagLabels[index].Value.Trim();
+        if (index == (int)HeroTag.Cards && label == "카드")
+            return EffectiveLanguage == UiLanguage.Korean ? label : Localized(index - 4);
         return label.Length == 0 || label == GroupNames[index]
             ? (index < 4 ? GroupNames[index] : Localized(index - 4)) : label;
     }
