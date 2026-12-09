@@ -31,15 +31,30 @@ internal sealed unsafe partial class PanelObserver
         var nameLabel = IntPtr.Zero;
         var hero = 0;
         var width = FloatValue(Call(root, "get_width"));
+        var names = new Dictionary<string, int>(DetailNames, StringComparer.OrdinalIgnoreCase);
+        if (RosterEntries is { } entries)
+            foreach (var entry in entries)
+            {
+                if (entry.Key.Section != RosterSection || !int.TryParse(entry.Key.Key, out var id) || id <= 0) continue;
+                var name = entry.Value.Trim();
+                if (name.Length == 0) continue;
+                names.TryAdd(name, id);
+                var alias = name.LastIndexOf(" (", StringComparison.Ordinal);
+                if (alias > 0 && name.EndsWith(")", StringComparison.Ordinal))
+                {
+                    names.TryAdd(name[..alias], id);
+                    names.TryAdd(name[(alias + 2)..^1], id);
+                }
+            }
         foreach (var node in VisibleDetailNodes(root))
         {
-            var label = TextValue(Call(node, "get_text", optional: true));
-            if (label is "프로필" or "Profile")
+            var label = TextValue(Call(node, "get_text", optional: true)).Trim();
+            if (label is "프로필" or "Profile" or "プロフィール" or "档案" or "檔案" or "资料" or "資料")
             {
                 if (profile == IntPtr.Zero || PositionIn(root, node).y < PositionIn(root, profile).y)
                     profile = node;
             }
-            if (!DetailNames.TryGetValue(label, out var id)) continue;
+            if (!names.TryGetValue(label, out var id)) continue;
             var point = PositionIn(root, node);
             if (point.x < width * 0.40f) continue;
             if (nameLabel == IntPtr.Zero || point.y < PositionIn(root, nameLabel).y)
@@ -230,6 +245,10 @@ internal sealed unsafe partial class PanelObserver
         ["사이크스"] = 129, ["소우리"] = 130, ["최고귀염뽀짝천사"] = 301, ["니디 걸"] = 302,
         ["질 스팅레이"] = 303, ["도로시 헤이즈"] = 304, ["토노 한나"] = 305,
         ["타치바나 셰리"] = 306, ["타치바나 세리"] = 306, ["타치바나 쉐리"] = 306,
+        ["니카이도 히로"] = 307, ["히로"] = 307, ["Hiro Nikaido"] = 307, ["Hiro"] = 307,
+        ["二階堂ヒロ"] = 307, ["二阶堂希罗"] = 307, ["二階堂希羅"] = 307,
+        ["사쿠라바 에마"] = 308, ["에마"] = 308, ["Ema Sakuraba"] = 308, ["Ema"] = 308,
+        ["桜羽エマ"] = 308, ["樱羽艾玛"] = 308, ["櫻羽艾瑪"] = 308,
         ["Fanny"] = 102, ["Tachibana Sherry"] = 306
     };
 }

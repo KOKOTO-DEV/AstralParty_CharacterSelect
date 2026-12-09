@@ -18,7 +18,7 @@ public sealed class CharacterSelectPlugin : BasePlugin
 {
     private Harmony? harmony;
     internal const string PluginId = "astral-party.character-select";
-    internal const string PluginVersion = "1.3.1";
+    internal const string PluginVersion = "1.3.2";
     private readonly System.Threading.CancellationTokenSource updateCheck = new();
     private static PanelObserver? observer;
 
@@ -95,8 +95,8 @@ internal sealed unsafe partial class PanelObserver
         "103, 104, 107, 108, 110, 112, 114, 118, 121, 122, 123, 124, 126, 128, 129, 301, 303, 304, 305", // P2
         "103, 104, 105, 106, 109, 111, 113, 115, 116, 117, 119, 120, 121, 122, 124, 125, 126, 127, 128, 129, 130, 302, 304, 306", // P3
         "103, 105, 106, 109, 111, 113, 115, 117, 119, 120, 121, 122, 125, 126, 127, 129, 130, 302, 306", // P4
-        "103, 104, 105, 106, 109, 111, 113, 115, 116, 117, 119, 120, 121, 122, 124, 125, 126, 127, 128, 129, 130, 302, 304, 306", // Damage
-        "101, 102, 107, 108, 110, 112, 114, 118, 123, 124, 301, 303, 304, 305", // Support
+        "103, 104, 105, 106, 109, 111, 113, 115, 116, 117, 119, 120, 121, 122, 124, 125, 126, 127, 128, 129, 130, 302, 304, 306, 307", // Damage
+        "101, 102, 107, 108, 110, 112, 114, 118, 123, 124, 301, 303, 304, 305, 308", // Support
         "104, 108, 114, 116, 118, 121, 122, 123, 126, 129, 303", // Cards
         "103, 110, 112, 130, 304", // Tank
     };
