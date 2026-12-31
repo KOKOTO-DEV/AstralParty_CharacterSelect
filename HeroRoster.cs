@@ -125,7 +125,7 @@ internal sealed unsafe partial class PanelObserver
             {
                 var newline = match.Value.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
                 var section = Regex.Replace(match.Value,
-                    @"(?m)^#(?:# (?:Preferred character IDs, in order\.|Character IDs to exclude from conditional selection\.|"
+                    @"(?m)^#(?:# (?:Preferred character IDs, in order\.|Character IDs to exclude from conditional selection\.|추천할 캐릭터 ID를 쉼표로 구분합니다\. 목록 순서는 점수에 영향을 주지 않습니다\.|조건 선택에서 제외할 캐릭터 ID를 쉼표로 구분합니다\.|"
                     + Regex.Escape(MapPreferredDescription) + "|" + Regex.Escape(MapExcludedDescription)
                     + @")| Setting type: String| Default value:[^\r\n]*)\r?\n", "");
                 return Regex.Replace(section, @"(?m)^(Preferred|Excluded)(?=\s*=)", entry =>

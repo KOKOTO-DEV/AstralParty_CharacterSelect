@@ -6,6 +6,22 @@ namespace AstralPartyHeroGroups;
 
 internal sealed unsafe partial class PanelObserver
 {
+    private const int MapPreferredPoints = 3;
+    private const int MapDiscouragedPoints = -3;
+    private const int SeatMatchPoints = 1;
+    private const int SeatRoleMatchPoints = 2;
+
+    private static int SeatRoleScore(int id, HeroTags tags, HeroTag seat) => seat switch
+    {
+        HeroTag.Player1 or HeroTag.Player2 => tags.HasTag(id, HeroTag.Support) ? SeatRoleMatchPoints : 0,
+        HeroTag.Player3 or HeroTag.Player4 => tags.HasTag(id, HeroTag.Damage) ? SeatRoleMatchPoints : 0,
+        _ => 0
+    };
+
+    // A manually conflicting entry is discouraged, not both rewarded and penalized.
+    private static int MapScore(int id, HashSet<int> preferred, HashSet<int> discouraged)
+        => discouraged.Contains(id) ? MapDiscouragedPoints : preferred.Contains(id) ? MapPreferredPoints : 0;
+
     private static int ReadMatchMapId(IntPtr panel)
     {
         var room = ReadField(panel, "roomInfo", optional: true);

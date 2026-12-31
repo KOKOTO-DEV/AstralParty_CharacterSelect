@@ -16,6 +16,7 @@ internal sealed unsafe partial class PanelObserver
     private readonly ConfigEntry<string> emergencyCandidates;
     private readonly ConfigEntry<string> combinationOrder;
     private readonly ConfigEntry<string> disabledCombinations;
+    private readonly ConfigEntry<string> requiredSynergies;
     private IntPtr conditionalPanel;
     private IntPtr gameLogicClass;
     private int pendingSelection;
@@ -120,23 +121,22 @@ internal sealed unsafe partial class PanelObserver
         var candidates = order.Where(id => tags.HasTag(id) &&
             (id == own.Value || IsAvailable(panel, rows[id], id))).ToArray();
         var (preferred, excluded) = ReadMatchMapRules(panel);
-        candidates = candidates.Where(id => !excluded.Contains(id)).ToArray();
-        var emergencyPick = checkEmergency && team.Length > 0 ? PickForBalance(team, candidates, tags, own.Value) : 0;
+        var emergencyPick = checkEmergency && team.Length > 0 ? PickForBalance(team, candidates, tags, own.Value, preferred.ToHashSet(), excluded) : 0;
         var pick = emergencyPick;
         var reason = emergencyPick != 0 ? EmergencySettingsLabel() : "";
         if (pick == 0 && requested)
         {
-            var eligible = order.Where(id => tags.HasTag(id) && !excluded.Contains(id) &&
+            var eligible = order.Where(id => tags.HasTag(id) &&
                 (id == own.Value || IsEligibleForPick(panel, rows[id], id))).ToArray();
             var ranked = RankForTeam(team, Math.Max(0, 3 - occupiedTeammateSlots),
-                eligible, preferred, tags, (HeroTag)slot, out var matches);
+                eligible, preferred, excluded, tags, (HeroTag)slot, out var matches);
             if (recommendationDiagnostics.Value)
             {
                 logger.LogInfo($"Team Pick P{slot + 1}: team [{string.Join(", ", team)}], " +
                     $"room choices [{string.Join(", ", roomChoices)}], " +
                     $"available tagged heroes [{string.Join(", ", candidates)}], " +
-                    $"map exclusions [{string.Join(", ", excluded)}], " +
-                    $"synergy candidates [{string.Join(", ", ranked.Where(matches.ContainsKey))}], " +
+                    $"map discouraged [{string.Join(", ", excluded)}], " +
+                    $"ranked candidates [{string.Join(", ", ranked)}], " +
                     $"map candidates [{string.Join(", ", ranked.Where(preferred.Contains))}], " +
                     $"seat candidates [{string.Join(", ", ranked.Where(id => tags.HasTag(id, (HeroTag)slot)))}].");
             }
@@ -216,7 +216,8 @@ internal sealed unsafe partial class PanelObserver
         return null;
     }
 
-    private int PickForBalance(int[] team, int[] candidates, HeroTags tags, int own)
+    private int PickForBalance(int[] team, int[] candidates, HeroTags tags, int own,
+        HashSet<int> preferred, HashSet<int> discouraged)
     {
         var roles = ReadEmergencyRoles();
         var missing = roles.ToDictionary(role => role, role => emergencyMinimum.Value -
@@ -228,11 +229,11 @@ internal sealed unsafe partial class PanelObserver
         if (current == 0) return 0;
         var allowed = ParseMapHeroIds(emergencyCandidates.Value).ToHashSet();
         var ranked = candidates.Where(id => id != own && !team.Contains(id) && allowed.Contains(id))
-            .Select(id => (Id: id, Missing: Unfilled(id)))
+            .Select(id => (Id: id, Missing: Unfilled(id), Map: MapScore(id, preferred, discouraged)))
             .Where(candidate => candidate.Missing < current)
-            .OrderBy(candidate => candidate.Missing).ToArray();
+            .OrderBy(candidate => candidate.Missing).ThenByDescending(candidate => candidate.Map).ToArray();
         if (ranked.Length == 0) return 0;
-        return ranked[System.Random.Shared.Next(ranked.Count(candidate => candidate.Missing == ranked[0].Missing))].Id;
+        return ranked[System.Random.Shared.Next(ranked.Count(candidate => candidate.Missing == ranked[0].Missing && candidate.Map == ranked[0].Map))].Id;
     }
 
     private HeroTag[] ReadEmergencyRoles()
@@ -241,7 +242,7 @@ internal sealed unsafe partial class PanelObserver
         return RoleOrder.Take(4).Where(tag => keys.Contains(TagKeys[(int)tag], StringComparer.OrdinalIgnoreCase)).ToArray();
     }
 
-    private int[] RankForTeam(int[] team, int openSlots, int[] candidates, int[] preferred, HeroTags tags, HeroTag seat,
+    private int[] RankForTeam(int[] team, int openSlots, int[] candidates, int[] preferred, HashSet<int> discouraged, HeroTags tags, HeroTag seat,
         out Dictionary<int, string> reasons)
     {
         var disabled = DisabledSets();
@@ -250,10 +251,11 @@ internal sealed unsafe partial class PanelObserver
         var possible = new Dictionary<int, int>();
         reasons = new Dictionary<int, string>();
         var names = ReadCombinationNames();
-        foreach (var combination in ReadCombinations().DistinctBy(CombinationKey))
+        var combinations = ReadCombinations().DistinctBy(CombinationKey).ToArray();
+        var eligibleCombinations = combinations.Where(set => !disabled.Contains(CombinationKey(set))).ToArray();
+        foreach (var combination in eligibleCombinations)
         {
             var key = CombinationKey(combination);
-            if (disabled.Contains(key)) continue;
             foreach (var id in combination)
             {
                 if (!candidates.Contains(id) ||
@@ -277,21 +279,67 @@ internal sealed unsafe partial class PanelObserver
             }
         }
 
-        var mapRanks = preferred.Select((id, index) => (id, index))
-            .DistinctBy(entry => entry.id).ToDictionary(entry => entry.id, entry => entry.index);
-        var preferredSeatRole = seat is HeroTag.Player1 or HeroTag.Player2 ? HeroTag.Support : HeroTag.Damage;
-        return candidates.Where(id => matches.ContainsKey(id) || possible.ContainsKey(id)
-                || mapRanks.ContainsKey(id) || tags.HasTag(id, seat))
-            .OrderByDescending(id => matches.ContainsKey(id))
-            .ThenByDescending(id => possible.ContainsKey(id) || matches.ContainsKey(id))
-            .ThenByDescending(id => (matches.TryGetValue(id, out var count) ? count : possible.GetValueOrDefault(id))
-                + (mapRanks.ContainsKey(id) ? 1 : 0) + (tags.HasTag(id, seat) ? 1 : 0))
-            .ThenByDescending(id => matches.GetValueOrDefault(id))
-            .ThenBy(id => team.Contains(id))
-            .ThenBy(id => mapRanks.GetValueOrDefault(id, int.MaxValue))
-            .ThenByDescending(id => tags.HasTag(id, seat))
-            .ThenByDescending(id => tags.HasTag(id, seat) && tags.HasTag(id, preferredSeatRole))
+        // A directional dependency is only active if a teammate needs an absent candidate,
+        // and an enabled combination containing both heroes permits the candidate's seat.
+        var required = RequiredSynergyRules.FindMissing(requiredSynergies.Value, team, candidates,
+            eligibleCombinations, (id, set) => !fixedSeats.Contains(CombinationKey(set)) || tags.HasTag(id, seat));
+        foreach (var pair in required)
+            reasons[pair.Key] = EditorText("필수 시너지", "Essential synergy", "必須シナジー", "必要联动", "必要聯動")
+                + " · " + string.Join(" / ", pair.Value.Select(id => ShortCombinationHeroName(id)
+                    + " → " + ShortCombinationHeroName(pair.Key)));
+        if (recommendationDiagnostics.Value && required.Count > 0)
+            logger.LogInfo("Team Pick essential synergy: " + string.Join(", ", required.Select(pair =>
+                $"{pair.Key} <- [{string.Join(", ", pair.Value)}]")));
+
+        var mapPreferred = preferred.ToHashSet();
+        mapPreferred.ExceptWith(discouraged);
+        // All recommendation conditions, including essential synergy, contribute to total score.
+        // Preserve original candidate order within equal keys if usage data is incomplete.
+        var groups = candidates.Where(id => matches.ContainsKey(id) || possible.ContainsKey(id)
+                || required.ContainsKey(id) || mapPreferred.Contains(id) || tags.HasTag(id, seat)
+                || SeatRoleScore(id, tags, seat) > 0)
+            .Select(id => (Id: id,
+                RequiredCount: required.TryGetValue(id, out var dependents) ? dependents.Length : 0,
+                ActiveCount: matches.GetValueOrDefault(id),
+                PossibleCount: possible.GetValueOrDefault(id),
+                MapPoint: MapScore(id, mapPreferred, discouraged),
+                SeatPoint: tags.HasTag(id, seat) ? SeatMatchPoints : 0,
+                RolePoint: SeatRoleScore(id, tags, seat),
+                Chosen: team.Contains(id)))
+            .Select(row => (row.Id,
+                Score: 3 * row.RequiredCount + 2 * row.ActiveCount + row.PossibleCount + row.MapPoint + row.SeatPoint + row.RolePoint,
+                row.Chosen, row.RequiredCount, row.ActiveCount, row.PossibleCount, row.MapPoint, row.SeatPoint, row.RolePoint))
             .ToArray();
+        if (recommendationDiagnostics.Value)
+            logger.LogInfo("Team Pick score: " + string.Join(", ", groups.Select(row =>
+                $"{row.Id}={row.Score} (required={row.RequiredCount}, active={row.ActiveCount}, " +
+                $"possible={row.PossibleCount}, map={row.MapPoint}, seat={row.SeatPoint}, role={row.RolePoint})")));
+        var rankedGroups = groups.GroupBy(row => (row.Score, row.Chosen))
+            .OrderByDescending(group => group.Key.Score)
+            .ThenBy(group => group.Key.Chosen)
+            .Select(group => group.Select(row => row.Id).ToArray()).ToArray();
+        foreach (var row in groups)
+        {
+            var title = reasons.TryGetValue(row.Id, out var existing) ? existing
+                : row.MapPoint > 0 ? EditorText("맵 추천", "Map recommendation", "マップ推薦", "地图推荐", "地圖推薦")
+                : row.SeatPoint > 0 ? EditorText("자리 추천", "Seat recommendation", "席順推薦", "座位推荐", "座位推薦")
+                : EditorText("역할 추천", "Role recommendation", "役割推薦", "定位推荐", "定位推薦");
+            if (row.RolePoint > 0)
+                title += " · " + ((seat is HeroTag.Player1 or HeroTag.Player2)
+                    ? EditorText("서포터 +2", "Support +2", "支援 +2", "辅助 +2", "輔助 +2")
+                    : EditorText("딜러 +2", "Dealer +2", "攻撃 +2", "输出 +2", "輸出 +2"));
+            if (row.MapPoint < 0)
+                title += " · " + EditorText("맵 -3", "Map -3", "マップ -3", "地图 -3", "地圖 -3");
+            reasons[row.Id] = EditorText($"{row.Score}점", $"{row.Score} pts", $"{row.Score}点",
+                $"{row.Score}分", $"{row.Score}分") + " · " + title;
+        }
+        var tied = rankedGroups.Where(group => group.Length > 1).SelectMany(group => group).ToArray();
+        var fightCounts = tied.Length == 0 ? new Dictionary<int, int>() : ReadPersonalFightCounts(tied);
+        if (recommendationDiagnostics.Value && tied.Length > 0)
+            logger.LogInfo("Team Pick personal FightCount: " + string.Join(", ", tied.Select(id =>
+                $"{id}={(fightCounts.TryGetValue(id, out var value) ? value.ToString() : "?")}")));
+        return rankedGroups.SelectMany(group => group.Length > 1 && group.All(fightCounts.ContainsKey)
+            ? group.OrderByDescending(id => fightCounts[id]).ToArray() : group).ToArray();
 
     }
 
@@ -367,7 +415,7 @@ internal sealed unsafe partial class PanelObserver
         return result.ToArray();
     }
 
-    private IntPtr ReadCurrentRoom()
+    private IntPtr ReadGameLogicManager()
     {
         if (gameLogicClass == IntPtr.Zero)
         {
@@ -381,6 +429,12 @@ internal sealed unsafe partial class PanelObserver
         if (field == IntPtr.Zero) return IntPtr.Zero;
         IntPtr manager = IntPtr.Zero;
         IL2CPP.il2cpp_field_static_get_value(field, &manager);
+        return manager;
+    }
+
+    private IntPtr ReadCurrentRoom()
+    {
+        var manager = ReadGameLogicManager();
         if (manager == IntPtr.Zero) return IntPtr.Zero;
         var roomLogic = ReadField(manager, "<room>k__BackingField");
         if (roomLogic == IntPtr.Zero) return IntPtr.Zero;

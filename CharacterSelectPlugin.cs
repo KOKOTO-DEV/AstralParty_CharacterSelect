@@ -18,7 +18,7 @@ public sealed class CharacterSelectPlugin : BasePlugin
 {
     private Harmony? harmony;
     internal const string PluginId = "astral-party.character-select";
-    internal const string PluginVersion = "1.3.2";
+    internal const string PluginVersion = "1.4.0";
     private readonly System.Threading.CancellationTokenSource updateCheck = new();
     private static PanelObserver? observer;
 
@@ -124,14 +124,16 @@ internal sealed unsafe partial class PanelObserver
             "확인할 역할 태그입니다. 게임 내 전체 설정에서 선택할 수 있습니다.");
         emergencyCandidates = config.Bind("조건 선택", "EmergencySupports", "101, 114",
             "긴급 추천에 포함할 캐릭터 ID입니다. 캐릭터 상세정보의 개별 설정에서 바꿀 수 있습니다.");
-        combinationOrder = config.Bind("조건 선택", "Combinations", "127+121+102;124+120;306+129;101+118+122;107+103;107+125;123+113;126+130;306+305;302+301;112+123+124;305+117;107+130;123+106;112+130;129+130;127+130;306+119;306+122;306+113;305+119;304+303;304+123;303+119;303+117;302+123;301+107;301+112;129+126;129+112;104+118;104+126;104+114;118+108;110+112;124+109;122+126;128+117;128+122;128+129;128+119;128+113;116+117;127+129;121+129;114+129;101+129;107+304;112+304;304+306;101+117",
-            "조합 안의 캐릭터 ID는 +로 연결하고, 조합끼리는 우선순위에 따라 세미콜론으로 구분합니다.");
+        combinationOrder = config.Bind("조건 선택", "Combinations", "127+121+102;124+120;306+129;101+118+122;107+103;107+125;123+113;126+130;306+305;302+301;112+123+124;305+117;107+130;123+106;112+130;129+130;127+130;306+119;306+122;306+113;305+119;304+303;304+123;303+119;303+117;302+123;301+107;301+112;129+126;129+112;104+118;104+126;104+114;118+108;110+112;124+109;122+126;128+117;128+122;128+129;128+119;128+113;116+117;127+129;121+129;114+129;101+129;107+304;112+304;304+306;101+117;307+308;306+308;305+308;120+308;124+308;109+308;119+308;122+308;114+307;121+307;127+307",
+            "조합 안의 캐릭터 ID는 +로 연결하고, 조합끼리는 세미콜론으로 구분합니다. 등록 순서는 점수에 영향을 주지 않습니다.");
         disabledCombinations = config.Bind("조건 선택", "DisabledCombinations", "",
             "미사용 조합을 세미콜론으로 구분합니다.");
-        combinationNames = config.Bind("조건 선택", "CombinationNames", "{\"102+121+127\":\"패보린: 수사와 표식 연계\",\"120+124\":\"테루의 가호와 낸시 루 저격\",\"129+306\":\"셰리의 투척과 촉수 지대\",\"101+118+122\":\"파루난·AL의 메가스 카드 보급\",\"103+107\":\"알라나와 렌의 이중 보호\",\"107+125\":\"렌의 보호막과 모제스 반격\",\"113+123\":\"황천회: 유메의 강화와 펭의 범위 공격\",\"126+130\":\"아마카와가: 마무시의 지원과 소우리 반격\",\"305+306\":\"셰리와 한나의 절친 연계\",\"301+302\":\"니디걸 오버도즈: 아메와 초텐\",\"112+123+124\":\"루루의 회복과 유메·테루의 공격 지원\",\"117+305\":\"한나의 이동 지원과 자스민 육성\",\"107+130\":\"렌의 보호막과 소우리 반격\",\"106+123\":\"유메의 강화와 파파라 연타\",\"112+130\":\"루루의 회복과 소우리 반격\",\"129+130\":\"사이크스의 감속과 소우리 반격\",\"127+130\":\"보니의 표식과 소우리 반격\",\"119+306\":\"셰리의 몹몰이와 루카 돌진\",\"303+304\":\"VA-11 HALL-A: 질과 도로시\",\"113+306\":\"셰리의 몹몰이와 펭의 범위 공격\",\"122+306\":\"셰리의 몹몰이와 메가스 포격\",\"119+305\":\"한나의 이동 지원과 루카 돌진\",\"123+304\":\"유메와 도로시의 회복·방어 연계\",\"119+303\":\"질의 이동 지원과 루카 돌진\",\"117+303\":\"질의 강화와 자스민 기동\",\"126+129\":\"마무시의 감속과 사이크스 촉수\",\"112+129\":\"루루의 감속과 사이크스 촉수\",\"104+118\":\"AL의 카드 공급과 코마치\",\"104+126\":\"마무시의 카드 공급과 코마치\",\"104+114\":\"코마치와 운명의 인도 복사\",\"123+302\":\"유메의 강화와 아메의 공격\",\"107+301\":\"렌의 보호막과 초텐 생존\",\"112+301\":\"루루의 회복과 초텐 생존\",\"108+118\":\"AL과 미미의 카드 순환\",\"110+112\":\"루루의 회복과 판다맨의 도발\",\"109+124\":\"테루의 추격과 Z3000 마무리\",\"122+126\":\"마무시의 카드 공급과 메가스 포격\",\"117+128\":\"링링의 몹몰이와 자스민 추격\",\"122+128\":\"링링의 몹몰이와 메가스 포격\",\"128+129\":\"링링의 몹몰이와 사이크스 촉수\",\"119+128\":\"링링의 몹몰이와 루카 돌진\",\"113+128\":\"링링의 몹몰이와 펭의 범위 공격\",\"116+117\":\"나르디스의 초반 화력과 자스민 성장\",\"127+129\":\"보니 표식과 촉수\",\"121+129\":\"린 표식과 촉수\",\"114+129\":\"운명의 인도와 촉수\",\"101+129\":\"효과 카드 보급과 촉수\",\"107+304\":\"보호막과 방어 전환\",\"112+304\":\"연속 회복과 방어 전환\",\"304+306\":\"몹몰이와 방어 전환\",\"101+117\":\"초반 송금과 자스민 육성\"}",
+        combinationNames = config.Bind("조건 선택", "CombinationNames", "{\"102+121+127\":\"패보린: 수사와 표식 연계\",\"120+124\":\"테루의 가호와 낸시 루 저격\",\"129+306\":\"셰리의 투척과 촉수 지대\",\"101+118+122\":\"파루난·AL의 메가스 카드 보급\",\"103+107\":\"알라나와 렌의 이중 보호\",\"107+125\":\"렌의 보호막과 모제스 반격\",\"113+123\":\"황천회: 유메의 강화와 펭의 범위 공격\",\"126+130\":\"아마카와가: 마무시의 지원과 소우리 반격\",\"305+306\":\"셰리와 한나의 절친 연계\",\"301+302\":\"니디걸 오버도즈: 아메와 초텐\",\"112+123+124\":\"루루의 회복과 유메·테루의 공격 지원\",\"117+305\":\"한나의 이동 지원과 자스민 육성\",\"107+130\":\"렌의 보호막과 소우리 반격\",\"106+123\":\"유메의 강화와 파파라 연타\",\"112+130\":\"루루의 회복과 소우리 반격\",\"129+130\":\"사이크스의 감속과 소우리 반격\",\"127+130\":\"보니의 표식과 소우리 반격\",\"119+306\":\"셰리의 몹몰이와 루카 돌진\",\"303+304\":\"VA-11 HALL-A: 질과 도로시\",\"113+306\":\"셰리의 몹몰이와 펭의 범위 공격\",\"122+306\":\"셰리의 몹몰이와 메가스 포격\",\"119+305\":\"한나의 이동 지원과 루카 돌진\",\"123+304\":\"유메와 도로시의 회복·방어 연계\",\"119+303\":\"질의 이동 지원과 루카 돌진\",\"117+303\":\"질의 강화와 자스민 기동\",\"126+129\":\"마무시의 감속과 사이크스 촉수\",\"112+129\":\"루루의 감속과 사이크스 촉수\",\"104+118\":\"AL의 카드 공급과 코마치\",\"104+126\":\"마무시의 카드 공급과 코마치\",\"104+114\":\"코마치와 운명의 인도 복사\",\"123+302\":\"유메의 강화와 아메의 공격\",\"107+301\":\"렌의 보호막과 초텐 생존\",\"112+301\":\"루루의 회복과 초텐 생존\",\"108+118\":\"AL과 미미의 카드 순환\",\"110+112\":\"루루의 회복과 판다맨의 도발\",\"109+124\":\"테루의 추격과 Z3000 마무리\",\"122+126\":\"마무시의 카드 공급과 메가스 포격\",\"117+128\":\"링링의 몹몰이와 자스민 추격\",\"122+128\":\"링링의 몹몰이와 메가스 포격\",\"128+129\":\"링링의 몹몰이와 사이크스 촉수\",\"119+128\":\"링링의 몹몰이와 루카 돌진\",\"113+128\":\"링링의 몹몰이와 펭의 범위 공격\",\"116+117\":\"나르디스의 초반 화력과 자스민 성장\",\"127+129\":\"보니 표식과 촉수\",\"121+129\":\"린 표식과 촉수\",\"114+129\":\"운명의 인도와 촉수\",\"101+129\":\"효과 카드 보급과 촉수\",\"107+304\":\"보호막과 방어 전환\",\"112+304\":\"연속 회복과 방어 전환\",\"304+306\":\"몹몰이와 방어 전환\",\"101+117\":\"초반 송금과 자스민 육성\",\"307+308\":\"히로·에마: 부활 지원과 다단 공격 강화\",\"306+308\":\"셰리·에마: 추리 스택과 공격 지원\",\"305+308\":\"한나·에마: 인형 제작 스택 지원\",\"120+308\":\"에마의 전투 카드와 낸시 루 저격\",\"124+308\":\"에마의 전투 카드와 테루 추격\",\"109+308\":\"에마의 공격 강화와 Z3000 전투\",\"119+308\":\"에마의 이동·공격 지원과 루카 돌진\",\"122+308\":\"에마의 전투 카드 보급과 메가스 포격\",\"114+307\":\"카이세이의 피해 증폭과 히로 다단 공격\",\"121+307\":\"린의 표식과 히로 다단 공격\",\"127+307\":\"보니의 표식과 히로 다단 공격\"}",
             "게임 내 편집기에서 지정한 조합 이름입니다.");
         fixedSeatCombinations = config.Bind("조건 선택", "FixedSeatCombinations", "",
             "내 자리와 같은 자리 태그를 요구하는 조합입니다.");
+        requiredSynergies = config.Bind("조건 선택", "RequiredSynergies", "121>102;113>123;102>121",
+            "의존 캐릭터>필요 캐릭터 형식이며 세미콜론으로 구분합니다. 필수 시너지 보완 건당 총점에 3점을 더합니다.");
         groups = new ConfigEntry<string>[GroupNames.Length];
         for (var index = 0; index < groups.Length; index++)
             groups[index] = config.Bind("캐릭터 ID",
@@ -149,6 +151,9 @@ internal sealed unsafe partial class PanelObserver
         recommendationDiagnostics = config.Bind("일반", "RecommendationDiagnostics", false,
             "문제 확인용입니다. 조건 선택 시 팀원과 추천 후보의 캐릭터 ID를 로그에 기록합니다.");
         NormalizeCombinationNames();
+        ApplyManosabaCombinationDefaults(config);
+        Apply140RecommendationDefaults(config);
+        Apply140ExpandedMapDefaults(config);
     }
 
     private static ConfigEntry<string>[] BindTagLabels(ConfigFile config)
@@ -167,9 +172,12 @@ internal sealed unsafe partial class PanelObserver
         if (clicked) clickFrame = Time.frameCount;
         var resized = activeList != IntPtr.Zero &&
             (selectionScreenWidth != Screen.width || selectionScreenHeight != Screen.height);
-        if (!clicked && !resized && Time.unscaledTime < nextPoll) return;
+        var searchKey = searchInput != IntPtr.Zero && searchFocused &&
+            (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter));
+        if (!clicked && !resized && !searchKey && !selectSearchText && pendingSearchId == 0 &&
+            Time.unscaledTime < nextPoll) return;
         nextPoll = Time.unscaledTime + 0.15f;
-        try { Observe(clicked); }
+        try { Observe(clicked, searchKey); }
         catch (Exception error)
         {
             if (lastError == error.Message) return;
@@ -178,7 +186,7 @@ internal sealed unsafe partial class PanelObserver
         }
     }
 
-    private void Observe(bool clicked)
+    private void Observe(bool clicked, bool searchKey)
     {
         if (managerClass == IntPtr.Zero)
         {
@@ -334,6 +342,8 @@ internal sealed unsafe partial class PanelObserver
             if (lastError != error.Message) logger.LogWarning("Card colors: " + error.Message);
             lastError = error.Message;
         }
+        if (selectionButtonsVisible && searchInput != IntPtr.Zero)
+            UpdateSearch(panel, confirm, list, order, rows, virtualList, listMatches, clicked, searchKey);
         if (!clicked)
         {
             if ((emergencyEnabled.Value && !emergencyChecked) || conditionalArmed)
@@ -368,9 +378,7 @@ internal sealed unsafe partial class PanelObserver
             UpdateConditionalSelection(panel, list, order, rows, settings, virtualList, listMatches, true);
             return;
         }
-        pendingSelection = 0;
-        conditionalArmed = false;
-        SetRecommendationReason("");
+        ClearConditionalSelection();
         var room = ReadCurrentRoom();
         var self = room == IntPtr.Zero ? IntPtr.Zero : Call(room, "GetSelfInfo");
         var own = self == IntPtr.Zero ? null : ReadOwnChoice(room, self);
@@ -466,6 +474,10 @@ internal sealed unsafe partial class PanelObserver
             activeList = IntPtr.Zero;
             sortLabel = IntPtr.Zero;
             recommendationLabel = IntPtr.Zero;
+            searchInput = IntPtr.Zero;
+            searchFocused = selectSearchText = false;
+            pendingSearchId = lastSearchId = 0;
+            lastSearch = "";
             Array.Clear(lowPveBorders);
             detailHero = 0;
             Array.Clear(detailGraphs);
@@ -579,6 +591,13 @@ internal sealed unsafe partial class PanelObserver
         }
     }
 
+    private void ClearConditionalSelection()
+    {
+        pendingSelection = 0;
+        conditionalArmed = false;
+        SetRecommendationReason("");
+    }
+
     private static bool IsAvailable(IntPtr panel, IntPtr card, int id) =>
         IsEligibleForPick(panel, card, id) && !IsChosen(panel, id);
 
@@ -662,12 +681,13 @@ internal sealed unsafe partial class PanelObserver
             var rightShift = conditionalEnabled.Value ? bounds.width * 0.16f : 0f;
             var groupGap = leftShift + rightShift;
             var conditionOffset = Math.Min(width * 0.20f, Math.Max(0f, groupGap) * 0.25f);
-            selectionButtonPositions = Enumerable.Range(0, SelectionButtonCount)
-                .Select(index => index * width + (index >= RandomButtonIndex ? groupGap :
-                    conditionalEnabled.Value && index == ConditionButtonIndex ? conditionOffset : 0f)).ToArray();
-            FloatPair(host, "SetSize", width * SelectionButtonCount + groupGap, height);
             selectionButtonGap = Math.Min(width * 0.10f, height * 0.22f);
-            FloatPair(host, "SetXY", bounds.x + selectionButtonGap / 2 - leftShift, bounds.y);
+            var searchSpace = width * SearchWidthInButtons + selectionButtonGap;
+            selectionButtonPositions = Enumerable.Range(0, SelectionButtonCount)
+                .Select(index => searchSpace + index * width + (index >= RandomButtonIndex ? groupGap :
+                    conditionalEnabled.Value && index == ConditionButtonIndex ? conditionOffset : 0f)).ToArray();
+            FloatPair(host, "SetSize", searchSpace + width * SelectionButtonCount + groupGap, height);
+            FloatPair(host, "SetXY", bounds.x + selectionButtonGap / 2 - leftShift - searchSpace, bounds.y);
             var faceWidth = width - selectionButtonGap;
             var lineSize = height * 0.055f;
             var line = Color.white;
@@ -731,6 +751,7 @@ internal sealed unsafe partial class PanelObserver
             AddChild(root, host);
             container = host;
             AddLowPveBorders(host, height);
+            AddSearchField(host, height);
             recommendationLabel = IntPtr.Zero;
             if (conditionalEnabled.Value)
             {

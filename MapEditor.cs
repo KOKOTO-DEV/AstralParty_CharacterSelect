@@ -25,8 +25,8 @@ internal sealed unsafe partial class PanelObserver
     private const float MapGridHeader = 30f;
     private const float MapGridPadding = 8f;
 
-    private const string MapPreferredDescription = "추천할 캐릭터 ID를 우선순위대로 쉼표로 구분합니다.";
-    private const string MapExcludedDescription = "조건 선택에서 제외할 캐릭터 ID를 쉼표로 구분합니다.";
+    private const string MapPreferredDescription = "맵 추천(+3점) 캐릭터 ID를 쉼표로 구분합니다. 목록 순서는 점수에 영향을 주지 않습니다.";
+    private const string MapExcludedDescription = "맵 비추천(-3점) 캐릭터 ID를 쉼표로 구분합니다. 후보에서 제거하지 않습니다.";
     private readonly Dictionary<(UiLanguage Language, int Id), string> localizedMapNames = new();
 
     private (ConfigEntry<string> Preferred, ConfigEntry<string> Excluded) BindMapRules(int id)
@@ -34,16 +34,18 @@ internal sealed unsafe partial class PanelObserver
         var section = "Map " + id;
         var (preferred, excluded) = id switch
         {
-            82007 => ("122, 118, 120", ""),
-            82008 => ("122, 118, 120", "107"),
-            82010 => ("122, 118", "110"),
-            82012 => ("118, 122, 104", "107"),
-            82013 => ("119, 118, 110", ""),
-            82014 => ("104, 122, 304, 124, 126, 110", ""),
-            82015 => ("112, 123, 304, 110, 101, 120", ""),
-            82016 => ("306, 305, 102, 122", ""),
-            82017 => ("117, 119, 120, 122, 306", "107"),
-            83003 => ("112", ""),
+            82007 => ("122, 118, 120, 308, 129", ""),
+            82008 => ("122, 118, 120, 129, 308", "107"),
+            82010 => ("122, 118, 129, 308", "110"),
+            82012 => ("118, 122, 104, 308", "107"),
+            82013 => ("119, 118, 110, 117, 305, 303, 306", ""),
+            82014 => ("104, 122, 304, 124, 126, 110, 305, 306, 129", ""),
+            82015 => ("112, 123, 304, 110, 101, 120, 303, 308", ""),
+            82016 => ("306, 305, 102, 122, 308, 101, 129, 127, 120", ""),
+            82017 => ("117, 119, 120, 122, 306, 305, 303", "107"),
+            83001 => ("118, 122", ""),
+            83002 => ("119, 112", ""),
+            83003 => ("112, 120, 114", ""),
             _ => ("", "")
         };
         return (settingsFile.Bind(section, "Preferred", preferred, MapPreferredDescription),
@@ -150,7 +152,7 @@ internal sealed unsafe partial class PanelObserver
         var (preferred, excluded) = BindMapRules(mapId);
         var priorities = ParseMapHeroIds(preferred.Value).ToList();
         var exclusions = ParseMapHeroIds(excluded.Value).ToList();
-        if (exclusions.Remove(hero)) { }
+        if (exclusions.Remove(hero)) { priorities.Remove(hero); }
         else if (priorities.Remove(hero)) exclusions.Add(hero);
         else priorities.Add(hero);
         preferred.Value = string.Join(", ", priorities);
@@ -164,7 +166,8 @@ internal sealed unsafe partial class PanelObserver
         ["유원지"] = 81003, ["교차로 역"] = 81004, ["사쿠라 타운"] = 81005,
         ["팬텀 시티"] = 81006, ["드림호 - 위층"] = 81007, ["정글 어드벤처"] = 81011,
         ["아스트랄 드림호"] = 82007, ["영혼 축제"] = 82008, ["선물 광장"] = 82009,
-        ["워터 타운"] = 82010, ["마법 학교"] = 82012, ["용궁 유원지"] = 82013,
+        ["워터 타운"] = 82010, ["마법학원"] = 82012, ["마법 학원"] = 82012,
+        ["마법학교"] = 82012, ["마법 학교"] = 82012, ["용궁 유원지"] = 82013,
         ["유령 골목"] = 82014, ["원림 중정"] = 82015, ["이변 도서관"] = 82016,
         ["가을 환상 숲"] = 82017, ["예선 운동장"] = 83001, ["본선 운동장"] = 83002,
         ["결승 경기장"] = 83003, ["Autumnwood Mirage"] = 82017, ["Anomalous Library"] = 82016,
@@ -230,8 +233,8 @@ internal sealed unsafe partial class PanelObserver
         for (var index = 0; index < mapPageHeroes.Length; index++)
         {
             var id = mapPageHeroes[index];
-            var rank = Array.IndexOf(priorities, id);
             var isExcluded = exclusions.Contains(id);
+            var isPreferred = !isExcluded && priorities.Contains(id);
             var x = MapGridPadding + (index % MapColumns) * mapTileWidth;
             var y = MapGridHeader + (index / MapColumns) * mapTileHeight;
             var name = CombinationHeroName(id);
@@ -241,22 +244,18 @@ internal sealed unsafe partial class PanelObserver
             var tileHeight = mapTileHeight - 4;
             var hasPortrait = mapPortraits.ContainsKey(id);
             AddDetailButton(rows, IntPtr.Zero, tileWidth, y, hasPortrait ? "" : name,
-                rank >= 0, isExcluded, x, tileHeight, symmetric: true);
-            AddMapPortrait(rows, id, x, y, tileWidth, tileHeight, isExcluded);
-            if (isExcluded) AddMapDisabledOverlay(rows, x, y, tileWidth, tileHeight);
-            AddMapTileShape(rows, x, y, tileWidth, tileHeight, Color.clear, rank >= 0 ? 3f : 2f,
-                rank >= 0 ? new Color(0.60f, 0.92f, 0.12f) : new Color(0.13f, 0.15f, 0.20f));
-            if (rank >= 0)
+                isPreferred, false, x, tileHeight, symmetric: true);
+            AddMapPortrait(rows, id, x, y, tileWidth, tileHeight, false);
+            AddMapTileShape(rows, x, y, tileWidth, tileHeight, Color.clear, isPreferred || isExcluded ? 3f : 2f,
+                isExcluded ? new Color(0.9f, 0.22f, 0.22f) : isPreferred ? new Color(0.60f, 0.92f, 0.12f) : new Color(0.13f, 0.15f, 0.20f));
+            if (isPreferred || isExcluded)
             {
                 var badgeX = x + tileWidth - 28;
-                var badgeY = y - 4;
                 var outline = new Color(0.20f, 0.12f, 0.07f);
-                AddMapBadgeText(rows, "★", badgeX - 1, badgeY, 27, outline);
-                AddMapBadgeText(rows, "★", badgeX + 1, badgeY, 27, outline);
-                AddMapBadgeText(rows, "★", badgeX, badgeY - 1, 27, outline);
-                AddMapBadgeText(rows, "★", badgeX, badgeY + 1, 27, outline);
-                AddMapBadgeText(rows, "★", badgeX, badgeY, 27, new Color(1f, 0.78f, 0.17f));
-                AddMapBadgeText(rows, (rank + 1).ToString(), badgeX + 1, badgeY + 7, 11, Color.black);
+                var scoreText = isExcluded ? "-3" : "+3";
+                AddMapTileShape(rows, badgeX, y + 2, 26, 23, outline, 0f, Color.clear, radius: 4f);
+                AddMapBadgeText(rows, scoreText, badgeX, y, 16,
+                    isExcluded ? new Color(1f, 0.5f, 0.5f) : new Color(0.75f, 1f, 0.35f));
             }
         }
         var pageCount = Math.Max(1, (ids.Length + MapPageSize - 1) / MapPageSize);
@@ -285,9 +284,6 @@ internal sealed unsafe partial class PanelObserver
         void* text = (void*)IL2CPP.ManagedStringToIl2Cpp(id == 0 ? "" : CombinationHeroName(id));
         Exact(mapHoverLabel, "set_text", "System.String", &text);
     }
-
-    private void AddMapDisabledOverlay(IntPtr host, float x, float y, float width, float height)
-        => AddMapTileShape(host, x, y, width, height, new Color(0.20f, 0.20f, 0.20f, 0.52f), 0f, Color.clear);
 
     private IntPtr AddMapTileShape(IntPtr host, float x, float y, float width, float height,
         Color fill, float lineSize, Color line, float radius = 9f)

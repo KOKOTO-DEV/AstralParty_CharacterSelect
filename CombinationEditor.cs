@@ -11,6 +11,8 @@ namespace AstralPartyHeroGroups;
 internal sealed unsafe partial class PanelObserver
 {
     private const float CombinationWidth = 300f;
+    private const float SettingsLabelHorizontalInset = 12f;
+    private const int SettingsLabelMaxFontSize = 22;
     private IntPtr combinationEditor;
     private readonly List<Action> combinationButtons = new();
     private const int CombinationPageSize = 8;
@@ -154,7 +156,7 @@ internal sealed unsafe partial class PanelObserver
         void Add(string label, bool enabled, Action action, Color? fill = null)
         {
             AddDetailButton(panel, style, width, combinationButtons.Count * TabStep,
-                label, enabled, symmetric: true, fillOverride: fill);
+                label, enabled, symmetric: true, fillOverride: fill, fitSettingsLabel: true);
             combinationButtons.Add(action);
         }
         void AddPage(int count, int pageSize = CombinationPageSize)
@@ -333,7 +335,7 @@ internal sealed unsafe partial class PanelObserver
             : draftGridTop + Math.Max(1, (draftPageHeroes.Length + MapColumns - 1) / MapColumns) * DraftCell + 6;
         var y = Math.Max(-position.y, Math.Min(0, FloatValue(Call(root, "get_height")) - position.y - height));
         FloatPair(panel, "SetXY", x, y);
-        FloatPair(panel, "SetSize", CombinationWidth, height);
+        FloatPair(panel, "SetSize", width, height);
     }
 
     private string EmergencySettingsLabel() =>
@@ -384,6 +386,32 @@ internal sealed unsafe partial class PanelObserver
             if (names != null) combinationNames.Value = SerializeCombinationNames(names);
         }
         catch (JsonException) { }
+    }
+
+    private void ApplyManosabaCombinationDefaults(ConfigFile config)
+    {
+        var migrated = config.Bind("일반", "ManosabaCombinationsAdded", false,
+            "콜라보 기본 조합 추가 완료 여부입니다.");
+        if (migrated.Value) return;
+        var keys = new[] { "307+308", "306+308", "305+308", "120+308", "124+308", "109+308", "119+308", "122+308", "114+307", "121+307", "127+307" };
+        var existing = ReadCombinations().Select(CombinationKey).ToHashSet();
+        var missing = keys.Where(key => !existing.Contains(key)).ToArray();
+        // Preserve custom names, disabled/fixed flags, and every existing combination.
+        var names = ReadCombinationNames();
+        foreach (var key in keys)
+            if (defaultCombinationNames.TryGetValue(key, out var name)) names.TryAdd(key, name);
+        var saveOnChange = config.SaveOnConfigSet;
+        config.SaveOnConfigSet = false;
+        try
+        {
+            if (missing.Length > 0)
+                combinationOrder.Value = string.Join(";", new[] { combinationOrder.Value.TrimEnd(';') }
+                    .Where(value => value.Length > 0).Concat(missing));
+            combinationNames.Value = SerializeCombinationNames(names);
+            migrated.Value = true;
+            config.Save();
+        }
+        finally { config.SaveOnConfigSet = saveOnChange; }
     }
 
     private string ShortCombinationHeroName(int id)
@@ -470,7 +498,7 @@ internal sealed unsafe partial class PanelObserver
 
     private IntPtr AddDetailButton(IntPtr host, IntPtr sourceStyle, float width, float y, string title,
         bool enabled, bool excluded = false, float x = 0, float height = TabHeight, float labelInset = 0,
-        bool symmetric = false, Color? fillOverride = null)
+        bool symmetric = false, Color? fillOverride = null, bool fitSettingsLabel = false)
     {
         var graph = Create(graphClass);
         AddChild(host, graph);
@@ -488,19 +516,58 @@ internal sealed unsafe partial class PanelObserver
             Invoke(markupSetter, label, &argument);
         }
         CenterLabel(label);
-        FloatPair(label, "SetSize", width, height - labelInset);
-        FloatPair(label, "SetXY", x, y + labelInset);
+        var horizontalInset = fitSettingsLabel ? SettingsLabelHorizontalInset : 0f;
+        var labelWidth = width - 2 * horizontalInset;
+        FloatPair(label, "SetSize", labelWidth, height - labelInset);
+        FloatPair(label, "SetXY", x + horizontalInset, y + labelInset);
         byte touchable = 0;
         void* touch = &touchable;
         Exact(label, "set_touchable", "System.Boolean", &touch);
         var format = Call(label, "get_textFormat");
         CopyFont(sourceStyle, format);
         var units = Math.Max(1f, title.Sum(character => character < 128 ? 0.62f : 1f));
-        SetIntField(format, "size", Math.Max(1, (int)Math.Min(Math.Min(18f, height - labelInset), (width - 12f) / units)));
+        var maxFont = Math.Max(1, (int)Math.Min(fitSettingsLabel ? SettingsLabelMaxFontSize : 18f, height - labelInset));
+        var estimatedSize = Math.Max(1, Math.Min(maxFont, (int)((fitSettingsLabel ? labelWidth - 4f : width - 12f) / units)));
+        // Only the settings rows use measured single-line fitting. Keep the small tabs and map tiles unchanged.
+        var singleLineSetter = fitSettingsLabel
+            ? FindMethod(IL2CPP.il2cpp_object_get_class(label), "set_singleLine", "System.Boolean") : IntPtr.Zero;
+        var textWidthGetter = singleLineSetter != IntPtr.Zero
+            ? FindMethod(IL2CPP.il2cpp_object_get_class(label), "get_textWidth", "") : IntPtr.Zero;
+        var measure = textWidthGetter != IntPtr.Zero;
+        if (measure)
+        {
+            byte singleLine = 1;
+            void* argument = &singleLine;
+            Invoke(singleLineSetter, label, &argument);
+        }
         void* style = (void*)format;
-        Exact(label, "set_textFormat", "FairyGUI.TextFormat", &style);
         void* text = (void*)IL2CPP.ManagedStringToIl2Cpp(title);
+        var fontSize = measure ? maxFont : estimatedSize;
+        SetIntField(format, "size", fontSize);
+        Exact(label, "set_textFormat", "FairyGUI.TextFormat", &style);
         Exact(label, "set_text", "System.String", &text);
+        if (measure)
+        {
+            // Measure the rendered font rather than estimating CJK/Latin glyph widths.
+            // A conservative estimate remains available if the runtime does not expose a valid width.
+            while (true)
+            {
+                var measured = Invoke(textWidthGetter, label, null);
+                var actualWidth = ClassName(measured) == "Single" ? FloatValue(measured)
+                    : ClassName(measured) == "Int32" ? IntValue(measured) : -1f;
+                if (!float.IsFinite(actualWidth) || actualWidth < 0 || (actualWidth == 0 && title.Length != 0))
+                {
+                    fontSize = estimatedSize;
+                    SetIntField(format, "size", fontSize);
+                    Exact(label, "set_textFormat", "FairyGUI.TextFormat", &style);
+                    break;
+                }
+                if (actualWidth <= labelWidth || fontSize <= 1) break;
+                fontSize--;
+                SetIntField(format, "size", fontSize);
+                Exact(label, "set_textFormat", "FairyGUI.TextFormat", &style);
+            }
+        }
         return graph;
     }
 }
