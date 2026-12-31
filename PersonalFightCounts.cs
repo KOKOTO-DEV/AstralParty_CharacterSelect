@@ -6,10 +6,10 @@ namespace AstralPartyHeroGroups;
 
 internal sealed unsafe partial class PanelObserver
 {
-    // Verified in AstralParty.Runtime.dll: AccountLogic.GetPlayerInfo -> Player.RoleCard
-    // (MapField<int, RoleCard>) -> RoleCard.FightCount (Int32).
-    // Read only the current local account's existing data, without sending network requests.
-    private Dictionary<int, int> ReadPersonalFightCounts(int[] ids)
+    // Reads the local account's per-character play history. The game uses the same
+    // RoleCard.FightCount values to derive its preferred-character ordering.
+    // This is the stored character play count, not lobby selection-button clicks.
+    private Dictionary<int, int> ReadPersonalHeroUsageCounts(int[] ids)
     {
         var result = new Dictionary<int, int>();
         try
@@ -36,7 +36,7 @@ internal sealed unsafe partial class PanelObserver
         {
             // Optional data must never prevent the existing recommendation from working.
             if (recommendationDiagnostics.Value)
-                logger.LogWarning("Team Pick FightCount unavailable: " + ex.Message);
+                logger.LogWarning("Team Pick character usage count unavailable: " + ex.Message);
             result.Clear();
         }
         return result;

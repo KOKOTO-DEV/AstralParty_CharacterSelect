@@ -334,12 +334,12 @@ internal sealed unsafe partial class PanelObserver
                 $"{row.Score}分", $"{row.Score}分") + " · " + title;
         }
         var tied = rankedGroups.Where(group => group.Length > 1).SelectMany(group => group).ToArray();
-        var fightCounts = tied.Length == 0 ? new Dictionary<int, int>() : ReadPersonalFightCounts(tied);
+        var usageCounts = tied.Length == 0 ? new Dictionary<int, int>() : ReadPersonalHeroUsageCounts(tied);
         if (recommendationDiagnostics.Value && tied.Length > 0)
-            logger.LogInfo("Team Pick personal FightCount: " + string.Join(", ", tied.Select(id =>
-                $"{id}={(fightCounts.TryGetValue(id, out var value) ? value.ToString() : "?")}")));
-        return rankedGroups.SelectMany(group => group.Length > 1 && group.All(fightCounts.ContainsKey)
-            ? group.OrderByDescending(id => fightCounts[id]).ToArray() : group).ToArray();
+            logger.LogInfo("Team Pick personal character usage: " + string.Join(", ", tied.Select(id =>
+                $"{id}={(usageCounts.TryGetValue(id, out var value) ? value.ToString() : "?")}")));
+        return rankedGroups.SelectMany(group => group.Length > 1 && group.All(usageCounts.ContainsKey)
+            ? group.OrderByDescending(id => usageCounts[id]).ToArray() : group).ToArray();
 
     }
 
